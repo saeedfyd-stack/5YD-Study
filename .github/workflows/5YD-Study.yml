@@ -24,45 +24,66 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Find and Extract Project ZIP
+      - name: Extract Project ZIP
         shell: bash
         run: |
           set -e
-
           mkdir -p extracted
 
-          ZIP_FILE=$(find . -maxdepth 3 -type f -iname "*.zip" | head -n 1)
+          ZIP_FILE=$(find . -maxdepth 3 -type f -name "*.zip" | head -n 1)
 
           if [ -z "$ZIP_FILE" ]; then
-            echo "ERROR: No ZIP file found in repository!"
-            find . -maxdepth 3 -type f
+            echo "ERROR: Project ZIP not found!"
             exit 1
           fi
 
           echo "Found ZIP: $ZIP_FILE"
-
           unzip -q "$ZIP_FILE" -d extracted
 
           GRADLE_FILE=$(find extracted -type f -name gradlew | head -n 1)
 
           if [ -z "$GRADLE_FILE" ]; then
-            echo "ERROR: gradlew not found inside ZIP!"
+            echo "ERROR: Gradle wrapper not found!"
             exit 1
           fi
 
           PROJECT_DIR=$(dirname "$GRADLE_FILE")
-
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-          echo "Project directory: $PROJECT_DIR"
+      - name: Restore Gradle Wrapper
+        shell: bash
+        run: |
+          set -e
+          cd "$PROJECT_DIR"
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          p = Path("gradlew")
+          content = p.read_text()
+
+          lines = content.splitlines()
+          for i, line in enumerate(lines):
+              if line.startswith("DEFAULT_JVM_OPTS="):
+                  lines[i] = """DEFAULT_JVM_OPTS='"-Xmx64m" "-Xms64m"'"""
+                  break
+          else:
+              raise SystemExit("DEFAULT_JVM_OPTS line not found")
+
+          p.write_text("\n".join(lines) + "\n")
+          PY
+
+          chmod +x gradlew
+
+          grep DEFAULT_JVM_OPTS gradlew
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
       - name: Build Android APK
+        shell: bash
         run: |
           cd "$PROJECT_DIR"
-          chmod +x gradlew
           ./gradlew assembleDebug --no-daemon --stacktrace
 
       - name: Upload APK
