@@ -1,0 +1,105 @@
+name: 5YD Study - Android APK Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build 5YD Study APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Find and Extract Project ZIP
+        shell: bash
+        run: |
+          set -e
+
+          mkdir -p extracted
+
+          ZIP_FILE=$(find . -maxdepth 3 -type f -name "*.zip" | head -n 1)
+
+          if [ -z "$ZIP_FILE" ]; then
+            echo "ERROR: Project ZIP not found!"
+            exit 1
+          fi
+
+          echo "Found: $ZIP_FILE"
+
+          unzip -q "$ZIP_FILE" -d extracted
+
+          GRADLE_FILE=$(find extracted -type f -name gradlew | head -n 1)
+
+          if [ -z "$GRADLE_FILE" ]; then
+            echo "ERROR: Gradle wrapper not found!"
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$GRADLE_FILE")
+
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+          echo "Project: $PROJECT_DIR"
+
+      - name: Repair Gradle Wrapper
+        shell: bash
+        run: |
+          set -e
+
+          cd "$PROJECT_DIR"
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          p = Path("gradlew")
+          content = p.read_text()
+
+          old = """DEFAULT_JVM_OPTS='"-Xmx64m" "-Xms64m"'"""
+          new = """DEFAULT_JVM_OPTS="-Xmx64m -Xms64m" """
+
+          if old not in content:
+              raise SystemExit("ERROR: Original JVM options not found")
+
+          content = content.replace(old, new.strip(), 1)
+
+          p.write_text(content)
+          PY
+
+          chmod +x gradlew
+
+          echo "Checking repaired JVM options:"
+          grep DEFAULT_JVM_OPTS gradlew
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build Android APK
+        shell: bash
+        run: |
+          cd "$PROJECT_DIR"
+
+          ./gradlew assembleDebug \
+            --no-daemon \
+            --stacktrace
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: 5YD-Study-APK
+          path: extracted/**/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 30
