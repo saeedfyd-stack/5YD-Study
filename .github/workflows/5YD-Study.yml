@@ -24,7 +24,7 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Extract Project ZIP
+      - name: Find and Extract Project ZIP
         shell: bash
         run: |
           set -e
@@ -33,24 +33,24 @@ jobs:
           ZIP_FILE=$(find . -maxdepth 3 -type f -name "*.zip" | head -n 1)
 
           if [ -z "$ZIP_FILE" ]; then
-            echo "ERROR: Project ZIP not found!"
+            echo "ERROR: ZIP file not found!"
             exit 1
           fi
 
-          echo "Found ZIP: $ZIP_FILE"
+          echo "Found: $ZIP_FILE"
           unzip -q "$ZIP_FILE" -d extracted
 
           GRADLE_FILE=$(find extracted -type f -name gradlew | head -n 1)
 
           if [ -z "$GRADLE_FILE" ]; then
-            echo "ERROR: Gradle wrapper not found!"
+            echo "ERROR: gradlew not found!"
             exit 1
           fi
 
           PROJECT_DIR=$(dirname "$GRADLE_FILE")
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-      - name: Restore Gradle Wrapper
+      - name: Repair Gradle Wrapper
         shell: bash
         run: |
           set -e
@@ -62,20 +62,20 @@ jobs:
           p = Path("gradlew")
           content = p.read_text()
 
-          lines = content.splitlines()
-          for i, line in enumerate(lines):
-              if line.startswith("DEFAULT_JVM_OPTS="):
-                  lines[i] = """DEFAULT_JVM_OPTS='"-Xmx64m" "-Xms64m"'"""
-                  break
-          else:
-              raise SystemExit("DEFAULT_JVM_OPTS line not found")
+          old = 'exec "$JAVACMD" $DEFAULT_JVM_OPTS $JAVA_OPTS $GRADLE_OPTS'
 
-          p.write_text("\n".join(lines) + "\n")
+          new = 'exec "$JAVACMD" -Xmx64m -Xms64m $JAVA_OPTS $GRADLE_OPTS'
+
+          if old not in content:
+              raise SystemExit("ERROR: Expected Gradle launch command not found")
+
+          content = content.replace(old, new, 1)
+          p.write_text(content)
           PY
 
           chmod +x gradlew
 
-          grep DEFAULT_JVM_OPTS gradlew
+          grep 'exec "$JAVACMD"' gradlew
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
